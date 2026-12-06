@@ -34,6 +34,7 @@ htmlcov/
 *.webm
 
 # Downloaded model weights
+/models/
 *.task
 *.tflite
 *.onnx
