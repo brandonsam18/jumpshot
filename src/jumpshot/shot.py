@@ -20,8 +20,10 @@ JOINTS = {
 ARM_UP = 0.5  # wrist this far above the shoulder, in torso lengths
 ARM_EXTENDED = 145  # elbow degrees that count as a finished shooting motion
 MIN_EXTENSION = 30  # elbow must straighten at least this much to be a shot
-RELEASE_FRACTION = 0.9  # release estimate: elbow is this far through straightening
-KNEE_REVERSAL = 12  # degrees of change that separate one knee bend from another
+# Release estimate: how far through straightening the elbow is when the ball leaves.
+# Set by eye from two side-view clips (Curry and Booker).
+RELEASE_FRACTION = 0.7
+KNEE_REVERSAL = 20  # degrees of change that separate one knee bend from another
 FOLLOW_THROUGH_DROP = 25  # follow-through ends when the elbow bends back this much
 MAX_GAP = 5  # fill tracking gaps up to this many frames
 
@@ -35,7 +37,7 @@ class Curves:
     """One value per frame."""
 
     elbow: np.ndarray  # degrees, 180 = straight
-    knee: np.ndarray  # degrees, 180 = straight
+    knee: np.ndarray  # degrees, 180 = straight, average of both knees
     lean: np.ndarray  # degrees from vertical, positive = toward where they face
     wrist_height: np.ndarray  # above the shoulder, in torso lengths
 
@@ -83,9 +85,15 @@ def measure(xy: np.ndarray, hand: str) -> Curves:
     spine = p["shoulder"] - p["hip"]
     torso = np.nanmedian(np.linalg.norm(spine, axis=1))
     facing = np.sign(np.nanmedian(xy[:, NOSE, 0] - xy[:, EARS, 0].mean(axis=1))) or 1
+    # From the side, tracking often swaps the left and right legs. The average
+    # of both knees stays the same when that happens.
+    knees = [
+        joint_angle(xy[:, side["hip"]], xy[:, side["knee"]], xy[:, side["ankle"]])
+        for side in JOINTS.values()
+    ]
     return Curves(
         elbow=joint_angle(p["shoulder"], p["elbow"], p["wrist"]),
-        knee=joint_angle(p["hip"], p["knee"], p["ankle"]),
+        knee=np.mean(knees, axis=0),
         lean=np.degrees(np.arctan2(facing * spine[:, 0], -spine[:, 1])),
         wrist_height=(p["shoulder"][:, 1] - p["wrist"][:, 1]) / torso,
     )

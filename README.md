@@ -49,7 +49,8 @@ Film from the shooting-arm side with a still camera, the whole body in frame, an
 ### Limits
 
 - Angles are measured in the flat image, so only compare clips filmed from about the same angle.
-- The ball isn't tracked. Release is estimated as the moment the elbow is 90% of the way through straightening.
+- The ball isn't tracked. Release is estimated as the moment the elbow is 70% of the way through straightening.
+- Knee bend is the average of both knees, because tracking often mixes up the legs from the side.
 - It follows one person, so other people in the frame can confuse it.
 
 ## Run the tests

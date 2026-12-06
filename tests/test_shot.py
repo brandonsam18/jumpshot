@@ -38,6 +38,9 @@ def make_shot(hand="right", hold=30):
     }
     for name, value in points.items():
         xy[:, JOINTS[hand][name]] = value
+    other = "left" if hand == "right" else "right"
+    for name in ("hip", "knee", "ankle"):
+        xy[:, JOINTS[other][name]] = points[name]
     xy[:, EARS] = [500, 370]
     xy[:, NOSE] = [515, 375]
     return xy
@@ -55,14 +58,24 @@ def test_measures_known_shot(hand):
     shot = find_shot(curves)
     result = summarize(curves, shot, real_fps=60)
     assert shot.dip == pytest.approx(40, abs=1)
-    assert shot.release == pytest.approx(73, abs=1)
+    assert shot.release == pytest.approx(69, abs=1)
     assert shot.attempts == 1
     assert not shot.follow_through_cut_off
     assert result["knee_angle_at_dip"] == pytest.approx(110, abs=3)
     assert result["elbow_angle_at_set_point"] == pytest.approx(70, abs=3)
     assert result["elbow_angle_at_full_extension"] == pytest.approx(170, abs=2)
     assert result["lean_at_release"] == pytest.approx(0, abs=1)
-    assert result["dip_to_release_seconds"] == pytest.approx(33 / 60, abs=0.04)
+    assert result["dip_to_release_seconds"] == pytest.approx(29 / 60, abs=0.04)
+
+
+def test_swapped_legs_do_not_change_knee_angle():
+    xy = make_shot()
+    xy[:, JOINTS["left"]["knee"], 0] += 15  # so the two knees differ
+    swapped = xy.copy()
+    for joint in ("hip", "knee", "ankle"):
+        a, b = JOINTS["left"][joint], JOINTS["right"][joint]
+        swapped[30:50, [a, b]] = xy[30:50, [b, a]]
+    np.testing.assert_allclose(measure(swapped, "right").knee, measure(xy, "right").knee)
 
 
 def test_lean_is_positive_toward_facing_direction():
@@ -77,7 +90,8 @@ def test_ignores_earlier_crouch():
     crouch = make_shot()[20:60]
     xy = np.concatenate([crouch[:21], crouch[20::-1], make_shot()])
     # Make the earlier crouch deeper than the shot's own knee bend.
-    xy[:42, JOINTS["right"]["hip"], 1] += 20
+    for side in JOINTS.values():
+        xy[:42, side["hip"], 1] += 20
     shot = find_shot(measure(xy, "right"))
     assert shot.dip == pytest.approx(42 + 40, abs=1)
 
@@ -119,7 +133,8 @@ def test_standing_still_is_not_a_shot():
 def test_no_knee_bend_is_reported_as_unknown():
     xy = make_shot()
     for joint in ("knee", "ankle"):
-        xy[:, JOINTS["right"][joint]] = xy[0, JOINTS["right"][joint]]
+        for side in JOINTS.values():
+            xy[:, side[joint]] = xy[0, side[joint]]
     curves = measure(xy, "right")
     shot = find_shot(curves)
     assert shot.dip is None

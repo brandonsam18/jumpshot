@@ -45,6 +45,7 @@ def draw(frame: np.ndarray, points: np.ndarray, curves: Curves, shot: Shot, i: i
         arm = {(joints["shoulder"], joints["elbow"]), (joints["elbow"], joints["wrist"])}
         for a, b in BONES:
             cv2.line(frame, px[a], px[b], ORANGE if (a, b) in arm else WHITE, line, cv2.LINE_AA)
+        # The knee number is the average of both knees.
         for joint, curve in [("elbow", curves.elbow), ("knee", curves.knee)]:
             x, y = px[joints[joint]]
             cv2.circle(frame, (x, y), line * 2, ORANGE, -1, cv2.LINE_AA)
