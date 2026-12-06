@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .overlay import write_overlay
 from .pose import track_pose
-from .shot import clean, find_problems, find_shot, measure, summarize
+from .shot import camera_view, clean, find_problems, find_shot, measure, summarize
 
 MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
@@ -60,7 +60,13 @@ def run(args: argparse.Namespace) -> None:
         writer.writerow(["frame", *columns])
         for i, row in enumerate(zip(*columns.values())):
             writer.writerow([i, *(f"{v:.3f}" for v in row)])
-    report = {"hand": args.hand, "measurements": summary, "frames": asdict(shot), "warnings": problems}
+    report = {
+        "hand": args.hand,
+        "camera_view": camera_view(xy, shot),
+        "measurements": summary,
+        "frames": asdict(shot),
+        "warnings": problems,
+    }
     (out_dir / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
 
     def show(label: str, key: str, unit: str, prefix: str = "") -> None:

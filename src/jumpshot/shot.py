@@ -24,6 +24,7 @@ MIN_EXTENSION = 30  # elbow must straighten at least this much to be a shot
 # Set by eye from two side-view clips (Curry and Booker).
 RELEASE_FRACTION = 0.7
 KNEE_REVERSAL = 20  # degrees of change that separate one knee bend from another
+ELBOW_REVERSAL = 4  # same, for finding where the elbow starts its final push
 FOLLOW_THROUGH_DROP = 25  # follow-through ends when the elbow bends back this much
 MAX_GAP = 5  # fill tracking gaps up to this many frames
 
@@ -47,7 +48,7 @@ class Shot:
     """Frame numbers count from the start of the analyzed section."""
 
     dip: int | None  # deepest knee bend, or None if the knees barely bent
-    set_point: int  # deepest elbow bend with the hand above the shoulder
+    set_point: int  # last deep elbow bend before the push, hand above the shoulder
     release: int  # estimated, because the ball is not tracked
     extension: int  # straightest elbow
     follow_through_end: int
@@ -105,23 +106,27 @@ def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
     return list(zip(edges[::2].tolist(), edges[1::2].tolist()))
 
 
-def _find_dip(knee: np.ndarray, release: int) -> int | None:
-    """Walk back from release to the knee bend that powered this shot."""
-    straightest = -np.inf
-    lowest, dip = np.inf, release
-    for i in range(release, -1, -1):
-        angle = knee[i]
-        if np.isnan(angle):
+def _last_valley(curve: np.ndarray, first: int, last: int, drop: float, rise: float) -> int | None:
+    """Walk back from `last` to the lowest point of the most recent valley.
+
+    The valley must be at least `drop` deep, which skips small wobbles. The walk
+    stops once the curve is `rise` above the lowest point on the far side.
+    """
+    highest = -np.inf
+    lowest, where = np.inf, last
+    for i in range(last, first - 1, -1):
+        value = curve[i]
+        if np.isnan(value):
             continue
-        straightest = max(straightest, angle)
-        if angle < lowest:
-            lowest, dip = angle, i
-        bent = straightest - lowest >= KNEE_REVERSAL
-        if bent and angle - lowest >= KNEE_REVERSAL:
+        if value < lowest:
+            lowest, where = value, i
+        deep = highest - lowest >= drop
+        if deep and value - lowest >= rise:
             break
-        if not bent and angle == straightest:
-            lowest, dip = angle, i
-    return dip if straightest - lowest >= KNEE_REVERSAL else None
+        if not deep and value >= highest:
+            highest = lowest = value
+            where = i
+    return where if highest - lowest >= drop else None
 
 
 def find_shot(curves: Curves) -> Shot:
@@ -133,7 +138,6 @@ def find_shot(curves: Curves) -> Shot:
         if not extended.any():
             continue
         first_extended = start + int(np.argmax(extended))
-        set_point = start + int(np.argmin(elbow[start : first_extended + 1]))
         # Straightest point before the arm bends again.
         extension = first_extended
         for i in range(first_extended, end):
@@ -141,7 +145,8 @@ def find_shot(curves: Curves) -> Shot:
                 extension = i
             elif elbow[extension] - elbow[i] > FOLLOW_THROUGH_DROP:
                 break
-        if elbow[extension] - elbow[set_point] >= MIN_EXTENSION:
+        set_point = _last_valley(elbow, start, extension, MIN_EXTENSION, ELBOW_REVERSAL)
+        if set_point is not None:
             shots.append((set_point, extension, end))
     if not shots:
         raise NoShotFound(
@@ -158,7 +163,7 @@ def find_shot(curves: Curves) -> Shot:
     )
     follow_through_end = end - 1 if held.all() else extension + int(np.argmin(held)) - 1
     return Shot(
-        dip=_find_dip(curves.knee, release),
+        dip=_last_valley(curves.knee, 0, release, KNEE_REVERSAL, KNEE_REVERSAL),
         set_point=set_point,
         release=release,
         extension=extension,
@@ -188,6 +193,21 @@ def summarize(curves: Curves, shot: Shot, real_fps: float | None) -> dict:
         "set_point_to_release_seconds": seconds(shot.set_point, shot.release),
         "follow_through_seconds": seconds(shot.release, shot.follow_through_end),
     }
+
+
+def camera_view(xy: np.ndarray, shot: Shot) -> float:
+    """Sideways gap between the shoulders, in torso lengths.
+
+    Near 0 from the side, negative from the front, positive from behind.
+    """
+    body = xy[shot.set_point if shot.dip is None else min(shot.dip, shot.set_point) : shot.extension + 1]
+    left, right = JOINTS["left"], JOINTS["right"]
+    torso = np.linalg.norm(
+        (body[:, left["shoulder"]] + body[:, right["shoulder"]] - body[:, left["hip"]] - body[:, right["hip"]]) / 2,
+        axis=1,
+    )
+    gap = body[:, right["shoulder"], 0] - body[:, left["shoulder"], 0]
+    return round(float(np.nanmedian(gap / torso)), 2)
 
 
 def find_problems(track: PoseTrack, shot: Shot, hand: str) -> list[str]:
